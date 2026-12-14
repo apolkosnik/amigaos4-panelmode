@@ -26,7 +26,19 @@
  *     C:BuildScreenModePrefs 800 600 16 DEFAULT
  *   EndIf
  *
- * It only reads the graphics chip.
+ * These only read the graphics chip.  One switch writes to it:
+ *
+ *   PanelMode NOSCALE           turns the panel scaler off (clears the
+ *                               enable bits and the ratios in the two
+ *                               registers, keeps the size fields), so
+ *                               that the current mode is shown pixel for
+ *                               pixel.  A stopgap for a machine whose
+ *                               size fields are wrong, where every
+ *                               scaled mode is cut off: set the panel's
+ *                               real mode by hand and run this after
+ *                               Workbench has opened its screen.  The
+ *                               driver sets the scaler again at the
+ *                               next mode change.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -43,7 +55,7 @@
 #include <string.h>
 #include <strings.h>
 
-static const char __attribute__((used)) verstag[] = "$VER: PanelMode 1.0 (12.12.2026)";
+static const char __attribute__((used)) verstag[] = "$VER: PanelMode 1.1 (14.12.2026)";
 
 #define FP_HORZ_STRETCH 0x028c
 #define FP_VERT_STRETCH 0x0290
@@ -65,6 +77,8 @@ static int sane(uint32 h, uint32 v, int *w, int *ht)
 
 /* the panel's size from the first ATI device with a register aperture;
    1 if there is a panel */
+static int noscale;
+
 static int panel_size(int *w, int *h, int verbose)
 {
     struct Library *eb = IExec->OpenLibrary("expansion.library", 50);
@@ -78,16 +92,26 @@ static int panel_size(int *w, int *h, int verbose)
             volatile uint32 *m = (volatile uint32 *)r->BaseAddress;
             uint32 hs = m[FP_HORZ_STRETCH / 4], vs = m[FP_VERT_STRETCH / 4];
             uint32 lv = m[LVDS_GEN_CNTL / 4];
+            int swapped = 0;
             /* the driver may run the aperture in either byte order */
             if (!sane(hs, vs, w, h)) {
                 hs = swap(hs);
                 vs = swap(vs);
                 lv = swap(lv);
+                swapped = 1;
             }
             if (verbose)
                 printf("FP_HORZ_STRETCH %08lx FP_VERT_STRETCH %08lx LVDS_GEN_CNTL %08lx\n",
                        (unsigned long)hs, (unsigned long)vs, (unsigned long)lv);
             found = sane(hs, vs, w, h) && (lv & LVDS_ON);
+            if (found && noscale) {
+                uint32 nh = hs & 0x01ff0000, nv = vs & 0x007ff000;
+
+                m[FP_HORZ_STRETCH / 4] = swapped ? swap(nh) : nh;
+                m[FP_VERT_STRETCH / 4] = swapped ? swap(nv) : nv;
+                printf("scaler off: FP_HORZ_STRETCH %08lx -> %08lx, FP_VERT_STRETCH %08lx -> %08lx\n",
+                       (unsigned long)hs, (unsigned long)nh, (unsigned long)vs, (unsigned long)nv);
+            }
         }
         if (r)
             dev->FreeResourceRange(r);
@@ -161,15 +185,16 @@ out:
 
 int main(void)
 {
-    LONG args[3] = { 0, 0, 0 };
-    struct RDArgs *rda = IDOS->ReadArgs("MONITOR/K,PREFS/S,DEPTH/K/N", args, NULL);
+    LONG args[4] = { 0, 0, 0, 0 };
+    struct RDArgs *rda = IDOS->ReadArgs("MONITOR/K,PREFS/S,DEPTH/K/N,NOSCALE/S", args, NULL);
     int w = 0, h = 0, rc = RETURN_OK;
 
     if (!rda) {
         IDOS->PrintFault(IDOS->IoErr(), "PanelMode");
         return RETURN_FAIL;
     }
-    if (!panel_size(&w, &h, !args[0] && !args[1])) {
+    noscale = args[3] != 0;
+    if (!panel_size(&w, &h, !args[0] && !args[1] && !args[3])) {
         printf("PanelMode: no flat panel found\n");
         rc = RETURN_WARN;
     } else {

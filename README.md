@@ -27,7 +27,7 @@ On the PowerBook5,7 they read 0x06B308E4, 0x06383AAB and 0x000DFFA5:
 1440 x 900, panel on. The field positions were worked out from these
 values on that machine (the low 12 bits of the two stretch registers
 are the scaling ratios for the 800 x 600 mode it was running, which
-fits). `PanelMode` only reads the graphics chip.
+fits). Apart from `NOSCALE`, `PanelMode` only reads the graphics chip.
 
 ## Use
 
@@ -36,6 +36,7 @@ fits). `PanelMode` only reads the graphics chip.
 | `PanelMode` | prints the three registers and the size |
 | `PanelMode MONITOR=DEVS:Monitors/Radeon` | adds the tooltype `MODE=<w>x<h>@60` to the monitor file and raises `HSYNCMAX` to 60000 if it is lower. The icon is written only if something changes. The driver reads the file at `LoadMonDrvs`, so a mode added now is offered from the next boot on |
 | `PanelMode PREFS [DEPTH=n]` | runs `C:BuildScreenModePrefs <w> <h> <n> DEFAULT` (16 unless given) |
+| `PanelMode NOSCALE` | turns the panel scaler off: clears the enable bits and the ratios in the two stretch registers and keeps the size fields, so the current mode is shown pixel for pixel. The only switch that writes to the chip. A stopgap for a machine whose size fields are wrong (seen on one 15" PowerBook: 1440 x 900 in the registers, a 1280 x 854 panel, every scaled mode cut off at the right and the bottom): set the panel's real mode by hand and run `PanelMode NOSCALE` after Workbench has opened its screen. The driver sets the scaler again at the next mode change |
 
 The return code is 5 (WARN) if there is no panel: no Radeon, the panel
 output is off, or the size makes no sense.
